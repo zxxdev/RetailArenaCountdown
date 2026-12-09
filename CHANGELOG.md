@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Listed in a "Zxx" group by addon managers that read `## X-Part-Of` from the .toc, such as ACP. The folder and the saved settings keep their names.
+
 ## 1.0.0 (2026-11-21)
 
 A standalone addon: Gladdy is no longer needed.
