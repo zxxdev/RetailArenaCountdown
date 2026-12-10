@@ -22,7 +22,7 @@ Before an arena match, the 3.3.5a client only prints a line in the chat at 60, 3
 </p>
 
 - **Numbers:** from 60 down, in the middle of the screen, from the moment the game announces the countdown. Two digits down to 10, then one bigger digit from 9 to 1.
-- **Sounds:** one at 10 seconds, one on every second from 9 to 1, and a closing one when the gates open.
+- **Sounds:** one at 10 seconds, one on every second from 9 to 1, and a closing one when the gates open. They can be turned off.
 - **Faction crest:** Alliance or Horde, when the match begins.
 - **Every client language:** English, Spanish, Portuguese, German, French, Russian, Korean and Chinese.
 - **Gladdy stays quiet:** if it is installed, its own countdown never starts, so the two never overlap. Its saved settings are not changed.
@@ -32,7 +32,6 @@ Before an arena match, the 3.3.5a client only prints a line in the chat at 60, 3
 ## Limitations
 
 - It follows the arena messages of the standard 3.3.5a client. A server that words them differently gets no countdown.
-- The position is fixed, a little above the middle of the screen; only the size can be changed.
 - Only arenas, not battlegrounds.
 
 ## Install
@@ -50,6 +49,9 @@ There is nothing to set up: the countdown starts by itself in the arena. To see 
 | `/racd` | Shows the current settings and lists the commands |
 | `/racd test` | A 15-second countdown, to see it outside the arena |
 | `/racd size 64-512` | The size of the numbers in pixels (256 by default) |
+| `/racd move` | Shows 60 to drag with the left button; type it again to lock it |
+| `/racd move reset` | Back to the default position, a little above the middle of the screen |
+| `/racd sound on`, `/racd sound off` | Plays the sounds (the default), or never |
 | `/racd on`, `/racd off` | Turns it on or off |
 | `/racd emotes hide` | Hides boss emotes during the countdown (the default) |
 | `/racd emotes show` | Never touches boss emotes |
@@ -86,7 +88,7 @@ spec/                      tests
 
 ### Quality
 
-- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second, the crest, enemies seen early, boss emotes, Gladdy, the commands and that nothing is created before it is needed.
+- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second and turned off, the crest, the position (one centre for every number, dragging and saving it), enemies seen early, boss emotes, Gladdy, the commands and that nothing is created before it is needed.
 - **Lint** (luacheck): with the list of game functions the addon reads, so a misspelt or accidental global fails the build.
 - Both run in [CI](.github/workflows/ci.yml) on every pull request. They test the addon's logic against a fake game, not the game itself; it has been checked in the game.
 
