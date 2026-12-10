@@ -55,8 +55,16 @@ There is nothing to set up: the countdown starts by itself in the arena. To see 
 | `/racd on`, `/racd off` | Turns it on or off |
 | `/racd emotes hide` | Hides boss emotes during the countdown (the default) |
 | `/racd emotes show` | Never touches boss emotes |
+| `/racd profile` | Which profile this character uses, and the list of profiles |
+| `/racd profile char` | A profile just for this character, starting as a copy of the one it had |
+| `/racd profile <name>` | Use a profile, or create it as a copy of the current one |
+| `/racd profile delete <name>` | Delete a profile this character is not using |
 
-`/retailarenacountdown` works as well as `/racd`. The settings are saved for the whole account.
+`/retailarenacountdown` works as well as `/racd`.
+
+### Profiles
+
+Every setting above belongs to a profile. All characters share the `Default` profile until one picks another, so a change made on one character shows on the others. A character whose interface is laid out differently can have its own with `/racd profile char`, and characters can also share a named profile, for example `/racd profile Healer` on each of them. Deleting a profile sends the characters that used it back to `Default`. The settings of 1.0.0 become the `Default` profile.
 
 ## How it works
 
@@ -88,7 +96,7 @@ spec/                      tests
 
 ### Quality
 
-- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second and turned off, the crest, the position (one centre for every number, dragging and saving it), enemies seen early, boss emotes, Gladdy, the commands and that nothing is created before it is needed.
+- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second and turned off, the crest, the position (one centre for every number, dragging and saving it), enemies seen early, boss emotes, Gladdy, the commands, the profiles (from 1.0.0 settings, per character, shared, switched and deleted) and that nothing is created before it is needed.
 - **Lint** (luacheck): with the list of game functions the addon reads, so a misspelt or accidental global fails the build.
 - Both run in [CI](.github/workflows/ci.yml) on every pull request. They test the addon's logic against a fake game, not the game itself; it has been checked in the game.
 
