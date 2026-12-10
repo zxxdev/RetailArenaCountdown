@@ -203,8 +203,10 @@ local function timerBar()
         border:SetWidth(256)
         border:SetHeight(64)
         border:SetPoint("TOP", bar, "TOP", 0, 28)
+        -- Two pixels up: the digits sit low in their line, so a centred
+        -- text looked under the middle of the bar in the game
         bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-        bar.text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        bar.text:SetPoint("CENTER", bar, "CENTER", 0, 2)
         bar:SetFrameStrata(ns.db.strata)
         bar:SetFrameLevel(ns.db.level)
         ns.bar = bar
