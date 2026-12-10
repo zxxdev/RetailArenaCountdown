@@ -4,8 +4,9 @@
 
 ### Added
 
-- `/racd move`: the countdown shows 60 and can be dragged with the left button; `/racd move` again locks it. The position is saved per account, and `/racd move reset` puts it back.
+- `/racd move`: the countdown shows 60 and can be dragged with the left button; `/racd move` again locks it. The position is saved in the profile, and `/racd move reset` puts it back.
 - `/racd sound on` and `/racd sound off`: the numbers and the crest without the sounds.
+- Profiles: every character shares `Default` until it picks another. `/racd profile char` gives a character its own, `/racd profile <name>` uses or creates a named one that several characters can share, and `/racd profile delete <name>` deletes one. The account-wide settings of 1.0.0 become `Default`.
 
 ### Changed
 
