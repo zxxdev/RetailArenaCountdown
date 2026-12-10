@@ -5,6 +5,7 @@
 ### Added
 
 - `/racd move`: the countdown shows 60 and can be dragged with the left button; `/racd move` again locks it. The position is saved in the profile, and `/racd move reset` puts it back.
+- A red timer bar over the numbers, as in the modern game: the casting bar's size and border, full at one minute and emptying smoothly until the gates open, with the time left in the middle (`0:42`). It goes away with the crest, grows with `/racd size` (from 0.75 to 1.5 times), shows full during `/racd move` and follows the numbers when they are moved. `/racd bar off` turns it off.
 - `/racd sound on` and `/racd sound off`: the numbers and the crest without the sounds.
 - Profiles: every character shares `Default` until it picks another. `/racd profile char` gives a character its own, `/racd profile <name>` uses or creates a named one that several characters can share, and `/racd profile delete <name>` deletes one. The account-wide settings of 1.0.0 become `Default`.
 

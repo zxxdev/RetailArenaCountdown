@@ -2,8 +2,9 @@
 RetailArenaCountdown, for the 3.3.5a client (Wrath of the Lich King).
 
 The arena countdown as in the modern game: big numbers in the middle of the
-screen from 60 seconds down, a sound at 10 and on every second from 9 to 1,
-and your faction's crest with a closing sound when the gates open. It works
+screen from 60 seconds down with a red timer bar over them, a sound at 10 and
+on every second from 9 to 1, and your faction's crest with a closing sound
+when the gates open. It works
 on its own: Gladdy is not needed. If Gladdy is loaded, its own countdown is
 switched off so the two never show at once; Gladdy's saved settings are not
 changed.
@@ -27,6 +28,7 @@ are Blizzard's.
 /racd move     drag it with the left button; /racd move again to lock it
 /racd move reset   back to the default position
 /racd sound on|off
+/racd bar on|off   the red timer bar over the numbers
 /racd on, /racd off
 /racd emotes hide|show   hide the big boss emote text during the countdown
                          (the default), or never touch it
@@ -42,7 +44,16 @@ local MEDIA = "Interface\\AddOns\\" .. ADDON .. "\\"
 local SOUND_TICK = MEDIA .. "Sounds\\UI_BattlegroundCountdown_Timer.ogg"
 local SOUND_END = MEDIA .. "Sounds\\UI_BattlegroundCountdown_End.ogg"
 local TEST_SECONDS = 15
+local ARENA_SECONDS = 60 -- the arena preparation: the bar starts full at 60
+local BAR_WIDTH = 195    -- the casting bar's size, which its border is drawn for
+local BAR_HEIGHT = 13
+local BAR_GAP = 12       -- from the top of a one-digit number to the bar
+-- Where a digit's drawing starts, from the centre of its image, as a part of
+-- the image's size: the digits leave 55 to 63 transparent pixels of 256 at
+-- the top, so their drawing starts 73 pixels above the centre.
+local DIGIT_TOP = 73 / 256
 local floor = math.floor
+local ceil = math.ceil
 local PlaySoundFile = PlaySoundFile
 
 -- Every image path, built once: digits 0-9 and the two crests.
@@ -62,6 +73,7 @@ ns.DEFAULTS = {
     level = 50,
     hideEmotes = true,
     sound = true,
+    bar = true,
     x = 0,
     y = 128,
 }
@@ -71,6 +83,30 @@ ns.events = events
 
 -- Display ------------------------------------------------------------------
 
+--- Puts the bar centred over the numbers, BAR_GAP pixels above the drawing of
+--- a one-digit number. It depends only on the saved position and size, so it
+--- stays still while the numbers change between two digits and one. It grows
+--- with the numbers, from 0.75 to 1.5 times the casting bar, so it neither
+--- shrinks to a sliver over big numbers nor dwarfs small ones; like the
+--- numbers, its offsets are divided by its scale.
+local function placeBar()
+    local bar = ns.bar
+    if not bar then
+        return
+    end
+    local scale = math.min(math.max(ns.db.size / 256, 0.75), 1.5)
+    local y = ns.db.y + ns.db.size * DIGIT_TOP + BAR_GAP * scale
+    bar:SetScale(scale)
+    bar:ClearAllPoints()
+    bar:SetPoint("BOTTOM", UIParent, "CENTER", ns.db.x / scale, y / scale)
+end
+
+local function hideBar()
+    if ns.bar then
+        ns.bar:Hide()
+    end
+end
+
 --- Sets the frame's scale and puts it at the saved position. SetPoint counts
 --- the offsets in the frame's own scaled pixels, so they are divided by the
 --- scale: two digits (0.7) and one digit or the crest (1.0) share one centre.
@@ -79,6 +115,7 @@ local function place(frame, scale)
     frame:SetScale(scale)
     frame:ClearAllPoints()
     frame:SetPoint("CENTER", UIParent, "CENTER", ns.db.x / scale, ns.db.y / scale)
+    placeBar()
 end
 
 --- Size, layer and position, from the saved settings.
@@ -102,6 +139,10 @@ function ns.ApplyLayout()
     ns.tens:SetPoint("CENTER", frame, "CENTER", -offset, 0)
     ns.ones:SetPoint("CENTER", frame, "CENTER", offset, 0)
     ns.single:SetPoint("CENTER", frame, "CENTER", 0, 0)
+    if ns.bar then
+        ns.bar:SetFrameStrata(ns.db.strata)
+        ns.bar:SetFrameLevel(ns.db.level)
+    end
 end
 
 --- The frame in the middle of the screen, created the first time it is
@@ -114,9 +155,17 @@ local function display()
         frame:SetMovable(true)
         frame:SetClampedToScreen(true)
         frame:RegisterForDrag("LeftButton")
-        frame:SetScript("OnDragStart", frame.StartMoving)
+        -- The bar does not follow while dragging: it hides, and comes back
+        -- at its new place on the drop
+        frame:SetScript("OnDragStart", function(self)
+            hideBar()
+            self:StartMoving()
+        end)
         frame:SetScript("OnDragStop", function(self)
             self:StopMovingOrSizing()
+            if ns.bar and ns.db.bar then
+                ns.bar:Show()
+            end
             -- GetCenter answers in the frame's scaled pixels, like SetPoint.
             local x, y = self:GetCenter()
             local screenX, screenY = UIParent:GetCenter()
@@ -134,10 +183,57 @@ local function display()
     return ns.frame
 end
 
+--- The red bar over the numbers, as the modern game shows the time left
+--- before the gates open: the casting bar's size and border, filled red, and
+--- the time left in the middle. Created the first time it is needed.
+local function timerBar()
+    if not ns.bar then
+        local bar = CreateFrame("StatusBar", nil, UIParent)
+        bar:SetWidth(BAR_WIDTH)
+        bar:SetHeight(BAR_HEIGHT)
+        bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+        bar:SetStatusBarColor(1, 0, 0)
+        bar:SetMinMaxValues(0, ARENA_SECONDS)
+        bar:Hide()
+        local background = bar:CreateTexture(nil, "BACKGROUND")
+        background:SetAllPoints(bar)
+        background:SetTexture(0, 0, 0, 0.5)
+        local border = bar:CreateTexture(nil, "OVERLAY")
+        border:SetTexture("Interface\\CastingBar\\UI-CastingBar-Border")
+        border:SetWidth(256)
+        border:SetHeight(64)
+        border:SetPoint("TOP", bar, "TOP", 0, 28)
+        bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        bar.text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        bar:SetFrameStrata(ns.db.strata)
+        bar:SetFrameLevel(ns.db.level)
+        ns.bar = bar
+        placeBar()
+    end
+    return ns.bar
+end
+
+--- Shows `left` seconds out of `total` on the bar, as minutes and seconds.
+--- Rounded up, so it says the same as the big number.
+function ns.UpdateBar(left, total)
+    local bar = ns.bar
+    if left < 0 then
+        left = 0
+    end
+    if not total or total < left then
+        total = left
+    end
+    bar:SetMinMaxValues(0, total > 0 and total or 1)
+    bar:SetValue(left)
+    local seconds = ceil(left)
+    bar.text:SetFormattedText("%d:%02d", floor(seconds / 60), seconds % 60)
+end
+
 function ns.HideAll()
     if ns.frame then
         ns.frame:Hide()
     end
+    hideBar()
 end
 
 --- Shows two digits, at their scale.
@@ -164,8 +260,15 @@ function ns.SetMoving(moving)
     if moving then
         showTwoDigits(frame, 60)
         frame:Show()
+        -- The bar too, full, so its place can be seen; it follows the numbers
+        -- when they are dropped
+        if ns.db.bar then
+            timerBar():Show()
+            ns.UpdateBar(ARENA_SECONDS, ARENA_SECONDS)
+        end
     else
         frame:Hide()
+        hideBar()
     end
 end
 
@@ -189,15 +292,22 @@ clock:SetScript("OnUpdate", function(_, elapsed)
         sinceLastTick = sinceLastTick - 1
         ns.Tick()
     end
+    -- The bar runs smoothly between ticks. After the tick that drew N,
+    -- countdown is N - 1, so N - sinceLastTick seconds are left.
+    if ns.bar and ns.bar:IsShown() and ns.countdown then
+        ns.UpdateBar(ns.countdown + 1 - sinceLastTick, ns.total)
+    end
 end)
 ns.clock = clock
 
 --- Shows `seconds` at once and counts down from there, a tick a second.
-local function startCountdown(seconds)
+--- `total` is the time a full bar stands for.
+local function startCountdown(seconds, total)
     if ns.moving then
         ns.SetMoving(false) -- the countdown takes over the display
     end
     ns.countdown = seconds
+    ns.total = total
     sinceLastTick = 0
     clock:Show()
     ns.Tick()
@@ -238,6 +348,14 @@ function ns.Tick()
         play(count == 0 and SOUND_END or SOUND_TICK)
     end
     frame:Show()
+
+    -- The bar, while there is time left; with the crest the gates are open
+    if count > 0 and ns.db.bar then
+        timerBar():Show()
+        ns.UpdateBar(count, ns.total or count)
+    else
+        hideBar()
+    end
     ns.countdown = count - 1
 end
 
@@ -252,7 +370,7 @@ function ns.OnArenaMessage(message)
     for seconds, text in pairs(ns.messages) do
         if message:find(text, 1, true) then
             ns.testing = false -- the real countdown takes over from a test
-            startCountdown(seconds)
+            startCountdown(seconds, ARENA_SECONDS)
             return
         end
     end
@@ -292,6 +410,7 @@ end
 function ns.StopCountdown()
     clock:Hide()
     ns.countdown = nil
+    ns.total = nil
     ns.testing = false
     ns.HideAll()
 end
@@ -491,7 +610,7 @@ function ns.Command(input)
             return
         end
         ns.testing = true
-        startCountdown(TEST_SECONDS)
+        startCountdown(TEST_SECONDS, TEST_SECONDS)
         say("test countdown started.")
     elseif command == "size" then
         local size = tonumber(value)
@@ -517,6 +636,12 @@ function ns.Command(input)
     elseif command == "sound" and (value == "on" or value == "off") then
         ns.db.sound = value == "on"
         say(ns.db.sound and "sounds on." or "sounds off.")
+    elseif command == "bar" and (value == "on" or value == "off") then
+        ns.db.bar = value == "on"
+        if not ns.db.bar then
+            hideBar() -- at once; turned on, it shows from the next second
+        end
+        say(ns.db.bar and "timer bar on." or "timer bar off.")
     elseif command == "on" or command == "off" then
         local wasOn = ns.db.enabled
         ns.db.enabled = command == "on"
@@ -536,10 +661,10 @@ function ns.Command(input)
         say(ns.db.hideEmotes and "boss emotes hidden during the countdown." or "boss emotes always shown.")
     else
         say("profile " .. ns.ProfileName() .. ": " .. (ns.db.enabled and "on" or "off") .. ", size " .. ns.db.size
-            .. ", sounds " .. (ns.db.sound and "on" or "off") .. ", boss emotes "
-            .. (ns.db.hideEmotes and "hidden during the countdown." or "always shown."))
+            .. ", sounds " .. (ns.db.sound and "on" or "off") .. ", timer bar " .. (ns.db.bar and "on" or "off")
+            .. ", boss emotes " .. (ns.db.hideEmotes and "hidden during the countdown." or "always shown."))
         say("/racd test, /racd size 64-512, /racd move, /racd move reset, /racd sound on|off, "
-            .. "/racd on, /racd off, /racd emotes hide|show, /racd profile")
+            .. "/racd bar on|off, /racd on, /racd off, /racd emotes hide|show, /racd profile")
     end
 end
 
