@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
+
+### Added
+
+- `/racd move`: the countdown shows 60 and can be dragged with the left button; `/racd move` again locks it. The position is saved per account, and `/racd move reset` puts it back.
+- `/racd sound on` and `/racd sound off`: the numbers and the crest without the sounds.
 
 ### Changed
 
+- Two-digit numbers now share their centre with the single digits and the crest. Before, they sat lower: about 38 pixels at the default position.
 - Listed in a "Zxx" group by addon managers that read `## X-Part-Of` from the .toc, such as ACP. The folder and the saved settings keep their names.
 
 ## 1.0.0 (2026-11-21)

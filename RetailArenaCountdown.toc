@@ -3,7 +3,7 @@
 ## Notes: The arena countdown as in the modern game: big numbers, sounds and your faction's crest.
 ## Author: zxxdev, based on Gladdy's countdown (XiconQoo, DnB_Junkee, Knall, Tsoukie)
 ## X-Part-Of: Zxx
-## Version: 1.0.0
+## Version: 1.1.0
 ## SavedVariables: RetailArenaCountdownDB
 ## OptionalDeps: Gladdy
 Locales.lua
