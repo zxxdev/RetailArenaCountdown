@@ -19,13 +19,17 @@ local function newRegion(game)
     function region.UnregisterEvent(r, event) r.events[event] = nil end
     function region.IsEventRegistered(r, event) return r.events[event] == true end
     function region.SetScript(r, name, handler) r.scripts[name] = handler end
+    function region.EnableMouse(r, enabled) r.mouse = enabled end
+    function region.SetPoint(r, ...) r.point = { ... } end
+    -- Where a drag left it, in the frame's scaled pixels.
+    function region.GetCenter(r) return r.centerX or 0, r.centerY or 0 end
     function region.CreateTexture()
         game.textures = game.textures + 1
         return newRegion(game)
     end
     for _, name in ipairs({
-        "EnableMouse", "SetFrameStrata", "SetFrameLevel", "SetWidth", "SetHeight",
-        "ClearAllPoints", "SetPoint",
+        "SetFrameStrata", "SetFrameLevel", "SetWidth", "SetHeight", "ClearAllPoints",
+        "SetMovable", "SetClampedToScreen", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
     }) do
         region[name] = function() end
     end
@@ -316,6 +320,84 @@ describe("settings and commands", function()
         assert.equal(128, game.addon.db.size)
         assert.is_true(game.addon.db.enabled)
         assert.is_true(game.addon.db.hideEmotes)
+        assert.is_true(game.addon.db.sound)
+        assert.equal(0, game.addon.db.x)
+        assert.equal(128, game.addon.db.y)
+    end)
+
+    it("/racd sound off keeps the numbers and the crest, without a sound", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("sound off")
+        assert.is_false(game.addon.db.sound)
+        countFrom(game, 2)
+        for _ = 2, 0, -1 do
+            game.tick()
+        end
+        assert.same({ single = IMAGES .. "Horde" }, digits(game))
+        assert.same({}, game.sounds)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("sound on")
+        assert.is_true(game.addon.db.sound)
+    end)
+
+    it("two digits, one digit and the crest share one centre, the saved one", function()
+        local game = setupGame({ saved = { x = -40, y = 300 } })
+        local function assertCentre(scale)
+            local frame = game.addon.frame
+            assert.equal(scale, frame.scale)
+            assert.same({ "CENTER", _G.UIParent, "CENTER" }, { frame.point[1], frame.point[2], frame.point[3] })
+            assert.near(-40, frame.point[4] * frame.scale, 1e-9)
+            assert.near(300, frame.point[5] * frame.scale, 1e-9)
+        end
+        countFrom(game, 10)
+        game.tick() -- 10: two digits
+        assertCentre(0.7)
+        game.tick() -- 9: one digit
+        assertCentre(1.0)
+        countFrom(game, 0)
+        game.tick() -- the crest
+        assertCentre(1.0)
+    end)
+
+    it("/racd move shows 60 to drag, saves where it is left, and locks again", function()
+        local game = setupGame()
+        _G.UIParent.centerX, _G.UIParent.centerY = 960, 540
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local frame = game.addon.frame
+        assert.is_true(game.visible())
+        assert.is_true(frame.mouse)
+        assert.same({ tens = IMAGES .. "6", ones = IMAGES .. "0" }, digits(game))
+
+        -- Dropped 100 pixels right of and 200 above the centre of the screen,
+        -- in the frame's own pixels at scale 0.7.
+        frame.centerX, frame.centerY = (960 + 100) / 0.7, (540 + 200) / 0.7
+        frame.scripts.OnDragStop(frame)
+        assert.equal(100, game.addon.db.x)
+        assert.equal(200, game.addon.db.y)
+
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_false(game.visible())
+        assert.is_false(frame.mouse)
+
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move reset")
+        assert.equal(0, game.addon.db.x)
+        assert.equal(128, game.addon.db.y)
+    end)
+
+    it("/racd move waits while a countdown is on screen, and a countdown ends it", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("test")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_falsy(game.addon.moving)
+        assert.matches("try again after it", game.printed[#game.printed], 1, true)
+
+        game.addon.StopCountdown()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_true(game.addon.moving)
+        game.enterArena()
+        game.say("Fifteen seconds until the Arena battle begins!")
+        assert.is_false(game.addon.moving)
+        assert.is_false(game.addon.frame.mouse)
+        assert.same({ tens = IMAGES .. "1", ones = IMAGES .. "5" }, digits(game))
     end)
 
     it("/racd test runs a 15-second countdown outside the arena", function()

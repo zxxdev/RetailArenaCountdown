@@ -24,6 +24,9 @@ are Blizzard's.
 /racd          status and commands
 /racd test     a 15-second countdown, to see it outside the arena
 /racd size N   size in pixels, 64 to 512 (256 by default)
+/racd move     drag it with the left button; /racd move again to lock it
+/racd move reset   back to the default position
+/racd sound on|off
 /racd on, /racd off
 /racd emotes hide|show   hide the big boss emote text during the countdown
                          (the default), or never touch it
@@ -46,12 +49,33 @@ end
 IMAGE.Alliance = MEDIA .. "Images\\Alliance"
 IMAGE.Horde = MEDIA .. "Images\\Horde"
 
-ns.DEFAULTS = { enabled = true, size = 256, strata = "HIGH", level = 50, hideEmotes = true }
+-- x and y: where the centre of the numbers is, in pixels from the centre of
+-- the screen.
+ns.DEFAULTS = {
+    enabled = true,
+    size = 256,
+    strata = "HIGH",
+    level = 50,
+    hideEmotes = true,
+    sound = true,
+    x = 0,
+    y = 128,
+}
 
 local events = CreateFrame("Frame")
 ns.events = events
 
 -- Display ------------------------------------------------------------------
+
+--- Sets the frame's scale and puts it at the saved position. SetPoint counts
+--- the offsets in the frame's own scaled pixels, so they are divided by the
+--- scale: two digits (0.7) and one digit or the crest (1.0) share one centre.
+local function place(frame, scale)
+    ns.scale = scale
+    frame:SetScale(scale)
+    frame:ClearAllPoints()
+    frame:SetPoint("CENTER", UIParent, "CENTER", ns.db.x / scale, ns.db.y / scale)
+end
 
 --- Size, layer and position, from the saved settings.
 function ns.ApplyLayout()
@@ -65,8 +89,7 @@ function ns.ApplyLayout()
     frame:SetFrameLevel(ns.db.level)
     frame:SetWidth(size)
     frame:SetHeight(size)
-    frame:ClearAllPoints()
-    frame:SetPoint("CENTER", UIParent, "CENTER", 0, 128)
+    place(frame, ns.scale or 1.0)
     for _, texture in ipairs({ ns.tens, ns.ones, ns.single }) do
         texture:SetWidth(size)
         texture:SetHeight(size)
@@ -83,7 +106,20 @@ end
 local function display()
     if not ns.frame then
         local frame = CreateFrame("Frame", nil, UIParent)
-        frame:EnableMouse(false)
+        frame:EnableMouse(false) -- only while /racd move is on
+        frame:SetMovable(true)
+        frame:SetClampedToScreen(true)
+        frame:RegisterForDrag("LeftButton")
+        frame:SetScript("OnDragStart", frame.StartMoving)
+        frame:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            -- GetCenter answers in the frame's scaled pixels, like SetPoint.
+            local x, y = self:GetCenter()
+            local screenX, screenY = UIParent:GetCenter()
+            ns.db.x = floor(x * ns.scale - screenX + 0.5)
+            ns.db.y = floor(y * ns.scale - screenY + 0.5)
+            place(self, ns.scale)
+        end)
         frame:Hide()
         ns.frame = frame
         ns.tens = frame:CreateTexture(nil, "OVERLAY")
@@ -97,6 +133,41 @@ end
 function ns.HideAll()
     if ns.frame then
         ns.frame:Hide()
+    end
+end
+
+--- Shows two digits, at their scale.
+local function showTwoDigits(frame, count)
+    -- The tens are rounded down: 45 / 10 is 4.5 in Lua, and an image called
+    -- "4.5" does not exist.
+    ns.single:Hide()
+    ns.tens:SetTexture(IMAGE[floor(count / 10)])
+    ns.ones:SetTexture(IMAGE[count % 10])
+    ns.tens:Show()
+    ns.ones:Show()
+    place(frame, 0.7)
+end
+
+--- /racd move: while on, the display shows 60 and can be dragged with the
+--- left button; turned off, it is locked and hidden again.
+function ns.SetMoving(moving)
+    ns.moving = moving
+    if not moving and not ns.frame then
+        return
+    end
+    local frame = display()
+    frame:EnableMouse(moving)
+    if moving then
+        showTwoDigits(frame, 60)
+        frame:Show()
+    else
+        frame:Hide()
+    end
+end
+
+local function play(sound)
+    if ns.db.sound then
+        PlaySoundFile(sound)
     end
 end
 
@@ -119,6 +190,9 @@ ns.clock = clock
 
 --- Shows `seconds` at once and counts down from there, a tick a second.
 local function startCountdown(seconds)
+    if ns.moving then
+        ns.SetMoving(false) -- the countdown takes over the display
+    end
     ns.countdown = seconds
     sinceLastTick = 0
     clock:Show()
@@ -141,16 +215,9 @@ function ns.Tick()
 
     local frame = display()
     if count >= 10 then
-        -- Two digits. The tens are rounded down: 45 / 10 is 4.5 in Lua, and
-        -- an image called "4.5" does not exist.
-        ns.single:Hide()
-        ns.tens:SetTexture(IMAGE[floor(count / 10)])
-        ns.ones:SetTexture(IMAGE[count % 10])
-        ns.tens:Show()
-        ns.ones:Show()
-        frame:SetScale(0.7)
+        showTwoDigits(frame, count)
         if count == 10 then
-            PlaySoundFile(SOUND_TICK)
+            play(SOUND_TICK)
         end
     else
         -- One digit, or the crest when the gates open.
@@ -163,8 +230,8 @@ function ns.Tick()
         else
             ns.single:Hide()
         end
-        frame:SetScale(1.0)
-        PlaySoundFile(count == 0 and SOUND_END or SOUND_TICK)
+        place(frame, 1.0)
+        play(count == 0 and SOUND_END or SOUND_TICK)
     end
     frame:Show()
     ns.countdown = count - 1
@@ -228,6 +295,9 @@ end
 --- Stops the countdown and stops listening to the arena: the match is on,
 --- the player left, or the addon was turned off.
 function ns.Reset()
+    if ns.moving then
+        ns.SetMoving(false)
+    end
     ns.StopCountdown()
     events:UnregisterEvent("CHAT_MSG_BG_SYSTEM_NEUTRAL")
     events:UnregisterEvent("ARENA_OPPONENT_UPDATE")
@@ -301,6 +371,21 @@ function ns.Command(input)
         else
             say("the size goes from 64 to 512, for example /racd size 256.")
         end
+    elseif command == "move" and value == "reset" then
+        ns.db.x, ns.db.y = ns.DEFAULTS.x, ns.DEFAULTS.y
+        ns.ApplyLayout()
+        say("back to the default position.")
+    elseif command == "move" then
+        if ns.countdown then
+            say("a countdown is on screen; try again after it.")
+            return
+        end
+        ns.SetMoving(not ns.moving)
+        say(ns.moving and "drag it with the left button, then type /racd move again to lock it."
+            or "locked.")
+    elseif command == "sound" and (value == "on" or value == "off") then
+        ns.db.sound = value == "on"
+        say(ns.db.sound and "sounds on." or "sounds off.")
     elseif command == "on" or command == "off" then
         local wasOn = ns.db.enabled
         ns.db.enabled = command == "on"
@@ -319,9 +404,11 @@ function ns.Command(input)
         end
         say(ns.db.hideEmotes and "boss emotes hidden during the countdown." or "boss emotes always shown.")
     else
-        say((ns.db.enabled and "on" or "off") .. ", size " .. ns.db.size .. ", boss emotes "
+        say((ns.db.enabled and "on" or "off") .. ", size " .. ns.db.size
+            .. ", sounds " .. (ns.db.sound and "on" or "off") .. ", boss emotes "
             .. (ns.db.hideEmotes and "hidden during the countdown." or "always shown."))
-        say("/racd test, /racd size 64-512, /racd on, /racd off, /racd emotes hide|show")
+        say("/racd test, /racd size 64-512, /racd move, /racd move reset, /racd sound on|off, "
+            .. "/racd on, /racd off, /racd emotes hide|show")
     end
 end
 
