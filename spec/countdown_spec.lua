@@ -50,6 +50,8 @@ local function setupGame(options)
     _G.UnitFactionGroup = function() return options.faction or "Horde" end
     _G.IsInInstance = function() return game.instance ~= "none", game.instance end
     _G.GetLocale = function() return options.locale or "enUS" end
+    _G.UnitName = function() return options.character or "Alice" end
+    _G.GetRealmName = function() return "Realm" end
     _G.print = function(text) table.insert(game.printed, text) end
     _G.SlashCmdList = {}
     _G.RaidBossEmoteFrame = newRegion(game)
@@ -323,6 +325,79 @@ describe("settings and commands", function()
         assert.is_true(game.addon.db.sound)
         assert.equal(0, game.addon.db.x)
         assert.equal(128, game.addon.db.y)
+    end)
+
+    it("turns the account-wide settings of 1.0.0 into the Default profile", function()
+        local game = setupGame({ saved = { size = 128, hideEmotes = false } })
+        local saved = _G.RetailArenaCountdownDB
+        assert.equal(128, saved.profiles.Default.size)
+        assert.is_false(saved.profiles.Default.hideEmotes)
+        assert.same({}, saved.characters)
+        assert.is_nil(saved.size)
+        assert.equal("Default", game.addon.ProfileName())
+    end)
+
+    it("every character shares Default until one picks a profile of its own", function()
+        local alice = setupGame({ character = "Alice" })
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile char")
+        assert.equal("Alice - Realm", alice.addon.ProfileName())
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("size 100")
+        local saved = _G.RetailArenaCountdownDB
+        assert.equal(100, saved.profiles["Alice - Realm"].size)
+        assert.equal(256, saved.profiles.Default.size)
+
+        local bob = setupGame({ character = "Bob", saved = saved })
+        assert.equal("Default", bob.addon.ProfileName())
+        assert.equal(256, bob.addon.db.size)
+
+        local aliceAgain = setupGame({ character = "Alice", saved = saved })
+        assert.equal(100, aliceAgain.addon.db.size)
+    end)
+
+    it("a named profile starts as a copy, keeps its case and can be shared", function()
+        local alice = setupGame({ character = "Alice" })
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("size 300")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile Healer")
+        assert.equal("Healer", alice.addon.ProfileName())
+        assert.equal(300, alice.addon.db.size)
+        assert.matches("new profile Healer", alice.printed[#alice.printed], 1, true)
+
+        local bob = setupGame({ character = "Bob", saved = _G.RetailArenaCountdownDB })
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile healer")
+        assert.equal("Healer", bob.addon.ProfileName())
+        assert.equal(300, bob.addon.db.size)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile default")
+        assert.equal("Default", bob.addon.ProfileName())
+        assert.is_nil(_G.RetailArenaCountdownDB.characters["Bob - Realm"])
+    end)
+
+    it("switching profile applies it at once, even inside the arena", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile Off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile Default")
+        game.enterArena()
+        assert.is_true(game.addon.events.events.CHAT_MSG_BG_SYSTEM_NEUTRAL)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile off")
+        assert.is_nil(game.addon.events.events.CHAT_MSG_BG_SYSTEM_NEUTRAL)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile default")
+        assert.is_true(game.addon.events.events.CHAT_MSG_BG_SYSTEM_NEUTRAL)
+    end)
+
+    it("deletes a profile nobody here uses, never Default or the one in use", function()
+        local alice = setupGame({ character = "Alice" })
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile PvP")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile delete pvp")
+        assert.matches("switch to another profile first", alice.printed[#alice.printed], 1, true)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile delete Default")
+        assert.matches("cannot be deleted", alice.printed[#alice.printed], 1, true)
+
+        local bob = setupGame({ character = "Bob", saved = _G.RetailArenaCountdownDB })
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile delete PvP")
+        assert.matches("profile PvP deleted", bob.printed[#bob.printed], 1, true)
+        local saved = _G.RetailArenaCountdownDB
+        assert.is_nil(saved.profiles.PvP)
+        assert.is_nil(saved.characters["Alice - Realm"]) -- back to Default
     end)
 
     it("/racd sound off keeps the numbers and the crest, without a sound", function()

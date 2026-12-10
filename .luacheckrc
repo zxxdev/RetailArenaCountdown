@@ -15,12 +15,14 @@ globals = {
 read_globals = {
     "CreateFrame",
     "GetLocale",
+    "GetRealmName",
     "IsInInstance",
     "LibStub",
     "PlaySoundFile",
     "RaidBossEmoteFrame",
     "UIParent",
     "UnitFactionGroup",
+    "UnitName",
 }
 
 files["spec/**/*.lua"] = {

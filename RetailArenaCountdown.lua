@@ -30,6 +30,10 @@ are Blizzard's.
 /racd on, /racd off
 /racd emotes hide|show   hide the big boss emote text during the countdown
                          (the default), or never touch it
+/racd profile   which profile this character uses; /racd profile char gives
+               it one of its own, /racd profile <name> uses or creates one,
+               /racd profile delete <name> deletes one. Every character
+               shares "Default" until it picks another.
 ]]
 
 local ADDON, ns = ...
@@ -346,15 +350,142 @@ function ns.SilenceGladdy()
     return true
 end
 
+-- Profiles -----------------------------------------------------------------
+
+-- RetailArenaCountdownDB holds every profile and which one each character
+-- uses. A character that has not picked one shares "Default".
+--   profiles   = { [name] = { enabled = true, size = 256, ... } }
+--   characters = { ["Name - Realm"] = "profile name" }
+local DEFAULT_PROFILE = "Default"
+
+--- The saved settings in the shape of this version. Up to 1.0.0 there was
+--- one set of settings for the whole account: it becomes "Default".
+function ns.LoadSaved(saved)
+    if type(saved) ~= "table" then
+        saved = {}
+    end
+    if type(saved.profiles) ~= "table" then
+        saved = { profiles = { [DEFAULT_PROFILE] = saved } }
+    end
+    saved.characters = saved.characters or {}
+    saved.profiles[DEFAULT_PROFILE] = saved.profiles[DEFAULT_PROFILE] or {}
+    return saved
+end
+
+local function fillDefaults(profile)
+    for key, value in pairs(ns.DEFAULTS) do
+        if profile[key] == nil then
+            profile[key] = value
+        end
+    end
+    return profile
+end
+
+--- The saved name of a profile, matched without minding upper and lower case.
+local function findProfile(name)
+    local lower = name:lower()
+    for existing in pairs(ns.saved.profiles) do
+        if existing:lower() == lower then
+            return existing
+        end
+    end
+    return nil
+end
+
+--- The profile this character uses.
+function ns.ProfileName()
+    local name = ns.character and ns.saved.characters[ns.character]
+    if name and ns.saved.profiles[name] then
+        return name
+    end
+    return DEFAULT_PROFILE
+end
+
+--- Makes this character's profile the settings in use, and applies them.
+local function applyProfile()
+    ns.db = fillDefaults(ns.saved.profiles[ns.ProfileName()])
+    ns.ApplyLayout()
+    if not ns.db.enabled then
+        ns.Reset()
+    elseif ns.inArena then
+        listenToArena()
+    end
+end
+
+--- This character uses the profile `name`. A new name starts as a copy of
+--- the profile in use. Returns the profile's saved name and whether it is new.
+function ns.UseProfile(name)
+    local existing = findProfile(name)
+    local created = existing == nil
+    if created then
+        local copy = {}
+        for key, value in pairs(ns.db) do
+            copy[key] = value
+        end
+        ns.saved.profiles[name] = copy
+        existing = name
+    end
+    ns.saved.characters[ns.character] = existing ~= DEFAULT_PROFILE and existing or nil
+    applyProfile()
+    return existing, created
+end
+
+--- Deletes a profile that no character is using right now. Characters that
+--- used it go back to "Default". Returns false and the reason if it cannot.
+function ns.DeleteProfile(name)
+    local existing = findProfile(name)
+    if not existing then
+        return false, "there is no profile called " .. name .. "."
+    elseif existing == DEFAULT_PROFILE then
+        return false, "the Default profile cannot be deleted."
+    elseif existing == ns.ProfileName() then
+        return false, "this character uses it; switch to another profile first."
+    end
+    ns.saved.profiles[existing] = nil
+    for character, profile in pairs(ns.saved.characters) do
+        if profile == existing then
+            ns.saved.characters[character] = nil
+        end
+    end
+    return true, existing
+end
+
 -- Commands -----------------------------------------------------------------
 
 local function say(text)
     print("|cffffd100RetailArenaCountdown|r: " .. text)
 end
 
+local function profileCommand(argument)
+    local first, rest = argument:match("^(%S*)%s*(.-)$")
+    if first:lower() == "delete" and rest ~= "" then
+        local deleted, result = ns.DeleteProfile(rest)
+        say(deleted and ("profile " .. result .. " deleted.") or result)
+    elseif argument ~= "" then
+        local name = argument:lower() == "char" and ns.character or argument
+        local used, created = ns.UseProfile(name)
+        say((created and "new profile " or "profile ") .. used .. " for this character"
+            .. (created and ", a copy of the one it had." or "."))
+    else
+        local names = {}
+        for name in pairs(ns.saved.profiles) do
+            names[#names + 1] = name
+        end
+        table.sort(names)
+        say("this character uses the profile " .. ns.ProfileName() .. ". Profiles: "
+            .. table.concat(names, ", ") .. ".")
+        say("/racd profile char: one just for this character. /racd profile <name>: use one,"
+            .. " or create it as a copy of this one. /racd profile delete <name>.")
+    end
+end
+
 function ns.Command(input)
-    local command, value = (input or ""):lower():match("^%s*(%S*)%s*(.-)%s*$")
-    if command == "test" then
+    local command, argument = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    command = command:lower()
+    local value = argument:lower()
+    if command == "profile" then
+        profileCommand(argument) -- profile names keep their upper case
+    elseif command == "test" then
         if ns.countdown and not ns.testing then
             say("a real countdown is on screen; try again after it.")
             return
@@ -404,11 +535,11 @@ function ns.Command(input)
         end
         say(ns.db.hideEmotes and "boss emotes hidden during the countdown." or "boss emotes always shown.")
     else
-        say((ns.db.enabled and "on" or "off") .. ", size " .. ns.db.size
+        say("profile " .. ns.ProfileName() .. ": " .. (ns.db.enabled and "on" or "off") .. ", size " .. ns.db.size
             .. ", sounds " .. (ns.db.sound and "on" or "off") .. ", boss emotes "
             .. (ns.db.hideEmotes and "hidden during the countdown." or "always shown."))
         say("/racd test, /racd size 64-512, /racd move, /racd move reset, /racd sound on|off, "
-            .. "/racd on, /racd off, /racd emotes hide|show")
+            .. "/racd on, /racd off, /racd emotes hide|show, /racd profile")
     end
 end
 
@@ -431,19 +562,19 @@ events:SetScript("OnEvent", function(self, event, arg1, arg2)
             return
         end
         self:UnregisterEvent(event)
-        RetailArenaCountdownDB = RetailArenaCountdownDB or {}
-        for key, value in pairs(ns.DEFAULTS) do
-            if RetailArenaCountdownDB[key] == nil then
-                RetailArenaCountdownDB[key] = value
-            end
-        end
-        ns.db = RetailArenaCountdownDB
+        ns.saved = ns.LoadSaved(RetailArenaCountdownDB)
+        RetailArenaCountdownDB = ns.saved
+        -- "Default" until login, when the character's name is surely known.
+        ns.db = fillDefaults(ns.saved.profiles[DEFAULT_PROFILE])
         -- Keep only this language; the others are freed.
         local all = ns.ARENA_MESSAGES
         ns.messages = all[GetLocale()] or all["default"]
         ns.ARENA_MESSAGES = nil
     elseif event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
+        ns.character = UnitName("player") .. " - " .. GetRealmName()
+        ns.db = fillDefaults(ns.saved.profiles[ns.ProfileName()])
+        ns.ApplyLayout()
         ns.SilenceGladdy()
     else
         ns.UpdateArenaState()
