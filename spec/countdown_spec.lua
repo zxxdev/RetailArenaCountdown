@@ -27,9 +27,18 @@ local function newRegion(game)
         game.textures = game.textures + 1
         return newRegion(game)
     end
+    -- The status bar and its text.
+    function region.SetStatusBarColor(r, red, green, blue) r.color = { red, green, blue } end
+    function region.SetMinMaxValues(r, min, max) r.min, r.max = min, max end
+    function region.SetValue(r, value) r.value = value end
+    function region.SetFormattedText(r, format, ...) r.text = format:format(...) end
+    function region.CreateFontString()
+        return newRegion(game)
+    end
     for _, name in ipairs({
         "SetFrameStrata", "SetFrameLevel", "SetWidth", "SetHeight", "ClearAllPoints",
         "SetMovable", "SetClampedToScreen", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
+        "SetStatusBarTexture", "SetAllPoints",
     }) do
         region[name] = function() end
     end
@@ -184,6 +193,155 @@ describe("the countdown", function()
     end)
 end)
 
+describe("the timer bar", function()
+    --- Part of a second passes, without a tick.
+    local function wait(game, seconds)
+        game.addon.clock.scripts.OnUpdate(game.addon.clock, seconds)
+    end
+
+    it("starts full and red at one minute, with the time in minutes and seconds", function()
+        local game = setupGame()
+        game.enterArena()
+        game.say("One minute until the Arena battle begins!")
+        local bar = game.addon.bar
+        assert.is_true(bar.shown)
+        assert.same({ 1, 0, 0 }, bar.color)
+        assert.equal(60, bar.max)
+        assert.equal(60, bar.value)
+        assert.equal("1:00", bar.text.text)
+    end)
+
+    it("runs smoothly between seconds and says the same as the big number", function()
+        local game = setupGame()
+        game.enterArena()
+        game.say("One minute until the Arena battle begins!")
+        game.tick() -- 59
+        wait(game, 0.25)
+        local bar = game.addon.bar
+        assert.near(58.75, bar.value, 1e-9)
+        assert.equal("0:59", bar.text.text)
+        assert.same({ tens = IMAGES .. "5", ones = IMAGES .. "9" }, digits(game))
+    end)
+
+    it("stays a minute long when the game's message comes at 30 seconds", function()
+        local game = setupGame()
+        game.enterArena()
+        game.say("Thirty seconds until the Arena battle begins!")
+        assert.equal(60, game.addon.bar.max)
+        assert.equal(30, game.addon.bar.value)
+        assert.equal("0:30", game.addon.bar.text.text)
+    end)
+
+    it("goes away with the crest, when the gates open", function()
+        local game = setupGame()
+        game.enterArena()
+        game.say("Fifteen seconds until the Arena battle begins!")
+        for _ = 14, 1, -1 do
+            game.tick()
+        end
+        assert.is_true(game.addon.bar.shown)
+        assert.equal("0:01", game.addon.bar.text.text)
+        game.tick() -- the crest
+        assert.same({ single = IMAGES .. "Horde" }, digits(game))
+        assert.is_false(game.addon.bar.shown)
+    end)
+
+    --- Where the bar's bottom is, in screen pixels from the centre.
+    local function barBottom(game)
+        local bar = game.addon.bar
+        assert.same({ "BOTTOM", _G.UIParent, "CENTER" }, { bar.point[1], bar.point[2], bar.point[3] })
+        return bar.point[4] * bar.scale, bar.point[5] * bar.scale
+    end
+
+    it("sits 12 pixels over the drawing of a one-digit number, and stays put", function()
+        local game = setupGame({ saved = { x = -40, y = 300 } })
+        countFrom(game, 30)
+        game.tick()
+        -- The digits' drawing starts 73 pixels above their centre at size 256.
+        local x, y = barBottom(game)
+        assert.near(-40, x, 1e-9)
+        assert.near(300 + 73 + 12, y, 1e-9)
+        game.tick() -- 29: the numbers change size, the bar does not move
+        assert.near(385, select(2, barBottom(game)), 1e-9)
+    end)
+
+    it("grows with the numbers, from 0.75 to 1.5 times", function()
+        local game = setupGame({ saved = { size = 384 } })
+        countFrom(game, 30)
+        game.tick()
+        assert.equal(1.5, game.addon.bar.scale)
+        assert.near(128 + 384 * 73 / 256 + 12 * 1.5, select(2, barBottom(game)), 1e-9)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("size 512")
+        assert.equal(1.5, game.addon.bar.scale)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("size 64")
+        assert.equal(0.75, game.addon.bar.scale)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("size 256")
+        assert.equal(1, game.addon.bar.scale)
+    end)
+
+    it("hides while the numbers are dragged and comes back at their new place", function()
+        local game = setupGame()
+        _G.UIParent.centerX, _G.UIParent.centerY = 960, 540
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local frame = game.addon.frame
+        frame.scripts.OnDragStart(frame)
+        assert.is_false(game.addon.bar.shown)
+        frame.centerX, frame.centerY = (960 + 100) / 0.7, (540 + 200) / 0.7
+        frame.scripts.OnDragStop(frame)
+        assert.is_true(game.addon.bar.shown)
+        local x, y = barBottom(game)
+        assert.near(100, x, 1e-9)
+        assert.near(200 + 73 + 12, y, 1e-9)
+    end)
+
+    it("shows full while moving the numbers, and hides when they are locked", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_true(game.addon.bar.shown)
+        assert.equal("1:00", game.addon.bar.text.text)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_false(game.addon.bar.shown)
+    end)
+
+    it("/racd test fills it for 15 seconds", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("test")
+        assert.equal(15, game.addon.bar.max)
+        assert.equal("0:15", game.addon.bar.text.text)
+    end)
+
+    it("/racd bar off hides it at once and keeps the numbers; on brings it back", function()
+        local game = setupGame()
+        game.enterArena()
+        game.say("Thirty seconds until the Arena battle begins!")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar off")
+        assert.is_false(game.addon.db.bar)
+        assert.is_false(game.addon.bar.shown)
+        game.tick()
+        assert.is_false(game.addon.bar.shown)
+        assert.same({ tens = IMAGES .. "2", ones = IMAGES .. "9" }, digits(game))
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar on")
+        game.tick()
+        assert.is_true(game.addon.bar.shown)
+        assert.equal("0:28", game.addon.bar.text.text)
+    end)
+
+    it("is not created while it is off", function()
+        local game = setupGame({ saved = { bar = false } })
+        countFrom(game, 30)
+        game.tick()
+        assert.is_nil(game.addon.bar)
+    end)
+
+    it("hides with everything else when the addon is turned off", function()
+        local game = setupGame()
+        countFrom(game, 30)
+        game.tick()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("off")
+        assert.is_false(game.addon.bar.shown)
+    end)
+end)
+
 describe("the arena", function()
     it("listens to the arena messages and silences boss emotes only inside an arena", function()
         local game = setupGame()
@@ -255,7 +413,8 @@ describe("light on the game", function()
         assert.is_nil(game.addon.frame)
         assert.equal(0, game.textures)
         game.say("Fifteen seconds until the Arena battle begins!")
-        assert.equal(3, game.textures)
+        -- Three for the numbers, and the bar's background and border.
+        assert.equal(5, game.textures)
     end)
 
     it("keeps only the player's language of the arena messages", function()

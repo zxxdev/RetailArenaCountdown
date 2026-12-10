@@ -22,6 +22,7 @@ Before an arena match, the 3.3.5a client only prints a line in the chat at 60, 3
 </p>
 
 - **Numbers:** from 60 down, in the middle of the screen, from the moment the game announces the countdown. Two digits down to 10, then one bigger digit from 9 to 1.
+- **Timer bar:** a red bar over the numbers, like the one in the modern game, empties smoothly until the gates open and shows the time left as `0:42`. It can be turned off.
 - **Sounds:** one at 10 seconds, one on every second from 9 to 1, and a closing one when the gates open. They can be turned off.
 - **Faction crest:** Alliance or Horde, when the match begins.
 - **Every client language:** English, Spanish, Portuguese, German, French, Russian, Korean and Chinese.
@@ -52,6 +53,7 @@ There is nothing to set up: the countdown starts by itself in the arena. To see 
 | `/racd move` | Shows 60 to drag with the left button; type it again to lock it |
 | `/racd move reset` | Back to the default position, a little above the middle of the screen |
 | `/racd sound on`, `/racd sound off` | Plays the sounds (the default), or never |
+| `/racd bar on`, `/racd bar off` | Shows the red timer bar over the numbers (the default), or never |
 | `/racd on`, `/racd off` | Turns it on or off |
 | `/racd emotes hide` | Hides boss emotes during the countdown (the default) |
 | `/racd emotes show` | Never touches boss emotes |
