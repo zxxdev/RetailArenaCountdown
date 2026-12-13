@@ -13,7 +13,8 @@ local function newRegion(game)
     function region.Show(r) r.shown = true end
     function region.Hide(r) r.shown = false end
     function region.IsShown(r) return r.shown end
-    function region.SetTexture(r, path) r.texture = path end
+    -- A path, or a solid colour: red, green, blue and alpha.
+    function region.SetTexture(r, path, ...) r.texture, r.colour = path, { path, ... } end
     function region.SetScale(r, scale) r.scale = scale end
     function region.RegisterEvent(r, event) r.events[event] = true end
     function region.UnregisterEvent(r, event) r.events[event] = nil end
@@ -21,24 +22,62 @@ local function newRegion(game)
     function region.SetScript(r, name, handler) r.scripts[name] = handler end
     function region.EnableMouse(r, enabled) r.mouse = enabled end
     function region.SetPoint(r, ...) r.point = { ... } end
+    function region.SetWidth(r, width) r.width = width end
+    function region.SetHeight(r, height) r.height = height end
+    function region.GetWidth(r) return r.width or 0 end
+    function region.GetHeight(r) return r.height or 0 end
+    function region.GetEffectiveScale(r) return r.scale or 1 end
+    function region.SetHitRectInsets(r, ...) r.hitInsets = { ... } end
     -- Where a drag left it, in the frame's scaled pixels.
     function region.GetCenter(r) return r.centerX or 0, r.centerY or 0 end
     function region.CreateTexture()
         game.textures = game.textures + 1
         return newRegion(game)
     end
-    -- The status bar and its text.
+    -- The status bar, the slider and texts.
     function region.SetStatusBarColor(r, red, green, blue) r.color = { red, green, blue } end
     function region.SetMinMaxValues(r, min, max) r.min, r.max = min, max end
-    function region.SetValue(r, value) r.value = value end
+    function region.SetValue(r, value) -- the game tells the frame when its value changes
+        local changed = r.value ~= value
+        r.value = value
+        if changed and r.scripts.OnValueChanged then
+            r.scripts.OnValueChanged(r, value)
+        end
+    end
+    function region.GetValue(r) return r.value end
     function region.SetFormattedText(r, format, ...) r.text = format:format(...) end
+    function region.SetText(r, text) r.text = text end
+    function region.GetText(r) return r.text end
+    function region.GetStringWidth(r) return 6 * #tostring(r.text or "") end
+    function region.GetStringHeight() return 12 end
     function region.CreateFontString()
         return newRegion(game)
     end
+    -- Backdrops, buttons, check boxes and input boxes.
+    function region.SetBackdropColor(r, ...) r.fill = { ... } end
+    function region.SetBackdropBorderColor(r, ...) r.edge = { ... } end
+    function region.SetAlpha(r, alpha) r.alpha = alpha end
+    function region.SetChecked(r, checked) r.checked = checked and true or false end
+    function region.GetChecked(r) return r.checked and 1 or nil end -- as 3.3.5a gives it
+    function region.Enable(r) r.disabled = false end
+    function region.Disable(r) r.disabled = true end
+    function region.IsEnabled(r) return not r.disabled and 1 or nil end
+    function region.EnableKeyboard(r, enabled) r.keyboard = enabled end
+    function region.SetHighlightTexture(r) r.highlight = newRegion(game) end
+    function region.GetHighlightTexture(r) return r.highlight end
+    function region.GetThumbTexture(r)
+        r.thumb = r.thumb or newRegion(game)
+        return r.thumb
+    end
     for _, name in ipairs({
-        "SetFrameStrata", "SetFrameLevel", "SetWidth", "SetHeight", "ClearAllPoints",
+        "SetFrameStrata", "SetFrameLevel", "ClearAllPoints",
         "SetMovable", "SetClampedToScreen", "RegisterForDrag", "StartMoving", "StopMovingOrSizing",
-        "SetStatusBarTexture", "SetAllPoints",
+        "SetStatusBarTexture", "SetAllPoints", "SetOwner", "AddLine",
+        "SetBackdrop", "SetOrientation", "SetThumbTexture", "SetValueStep", "SetTexCoord",
+        "SetNormalTexture", "SetPushedTexture", "SetCheckedTexture",
+        "SetNormalFontObject", "SetHighlightFontObject", "SetDisabledFontObject", "SetFontObject",
+        "SetAutoFocus", "SetMaxLetters", "SetJustifyH", "SetTextInsets",
+        "SetFocus", "ClearFocus", "HighlightText", "EnableMouseWheel",
     }) do
         region[name] = function() end
     end
@@ -63,6 +102,16 @@ local function setupGame(options)
     _G.GetRealmName = function() return "Realm" end
     _G.print = function(text) table.insert(game.printed, text) end
     _G.SlashCmdList = {}
+    _G.GameTooltip = newRegion(game)
+    _G.GetCVar = function(name) return name == "gxResolution" and "1920x1080" or nil end
+    -- The mouse and the keyboard, as each test sets them.
+    game.cursorX, game.cursorY, game.time = 0, 0, 100
+    _G.GetCursorPosition = function() return game.cursorX, game.cursorY end
+    _G.IsMouseButtonDown = function() return game.mouseDown end
+    _G.IsAltKeyDown = function() return game.alt end
+    _G.IsShiftKeyDown = function() return game.shift end
+    _G.MouseIsOver = function(frame) return frame == game.hover end
+    _G.GetTime = function() return game.time end
     _G.RaidBossEmoteFrame = newRegion(game)
     _G.RaidBossEmoteFrame:RegisterEvent("CHAT_MSG_RAID_BOSS_EMOTE")
     _G.LibStub = options.libStub
@@ -89,6 +138,17 @@ local function setupGame(options)
     game.tick = function() ns.clock.scripts.OnUpdate(ns.clock, 1) end
     game.say = function(message) game.fire("CHAT_MSG_BG_SYSTEM_NEUTRAL", message) end
     game.visible = function() return ns.frame ~= nil and ns.frame.shown end
+    -- Drags a piece's box with the left button, the cursor going (dx, dy)
+    -- in one frame, and lets go. 1 is the numbers, 2 the bar.
+    game.drag = function(index, dx, dy)
+        local mover = ns.pieces[index].mover
+        game.mouseDown = true
+        mover.scripts.OnMouseDown(mover, "LeftButton")
+        game.cursorX, game.cursorY = game.cursorX + dx, game.cursorY + dy
+        ns.drag.scripts.OnUpdate(ns.drag)
+        game.mouseDown = false
+        mover.scripts.OnMouseUp(mover, "LeftButton")
+    end
     return game
 end
 
@@ -249,8 +309,8 @@ describe("the timer bar", function()
     --- Where the bar's bottom is, in screen pixels from the centre.
     local function barBottom(game)
         local bar = game.addon.bar
-        assert.same({ "BOTTOM", _G.UIParent, "CENTER" }, { bar.point[1], bar.point[2], bar.point[3] })
-        return bar.point[4] * bar.scale, bar.point[5] * bar.scale
+        assert.same({ "CENTER", _G.UIParent, "CENTER" }, { bar.point[1], bar.point[2], bar.point[3] })
+        return bar.point[4] * bar.scale, (bar.point[5] - 13 / 2) * bar.scale
     end
 
     it("sits 12 pixels over the drawing of a one-digit number, and stays put", function()
@@ -279,19 +339,86 @@ describe("the timer bar", function()
         assert.equal(1, game.addon.bar.scale)
     end)
 
-    it("hides while the numbers are dragged and comes back at their new place", function()
+    it("stays where it is when the numbers are moved, and keeps that place", function()
         local game = setupGame()
-        _G.UIParent.centerX, _G.UIParent.centerY = 960, 540
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap off")
         _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
-        local frame = game.addon.frame
-        frame.scripts.OnDragStart(frame)
-        assert.is_false(game.addon.bar.shown)
-        frame.centerX, frame.centerY = (960 + 100) / 0.7, (540 + 200) / 0.7
-        frame.scripts.OnDragStop(frame)
+        game.drag(1, 100, -50)
+        assert.equal(100, game.addon.db.x)
+        assert.equal(78, game.addon.db.y)
+        -- The bar keeps the place it had over the numbers, its centre rounded
         assert.is_true(game.addon.bar.shown)
+        assert.equal(0, game.addon.db.barX)
+        assert.equal(220, game.addon.db.barY) -- 128 + 73 + 12 + 13 / 2, rounded
+        game.drag(1, -300, 0)
+        assert.equal(-200, game.addon.db.x)
+        assert.equal(0, game.addon.db.barX)
+
+        -- Also in a countdown, at every size of the numbers
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        countFrom(game, 10)
+        game.tick()
+        game.tick()
         local x, y = barBottom(game)
-        assert.near(100, x, 1e-9)
-        assert.near(200 + 73 + 12, y, 1e-9)
+        assert.near(0, x, 1e-9)
+        assert.near(220 - 13 / 2, y, 1e-9)
+    end)
+
+    it("can be dragged on its own, and the numbers stay where they are", function()
+        local game = setupGame({ saved = { size = 384 } }) -- bar at 1.5 times
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        game.drag(2, -320, -300)
+        assert.equal(-320, game.addon.db.barX)
+        -- From its centre over the numbers: 128 + 109.5 + 18 + 9.75, less 300
+        assert.equal(-35, game.addon.db.barY)
+        assert.equal(0, game.addon.db.x)
+        assert.equal(128, game.addon.db.y)
+        local x, y = barBottom(game)
+        assert.near(-320, x, 1e-9)
+        assert.near(-35 - 13 * 1.5 / 2, y, 1e-9)
+    end)
+
+    it("/racd bar reset puts it back over the numbers, where they are now", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        game.drag(2, 0, -400)
+        game.drag(1, 64, 0)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar reset")
+        assert.is_nil(game.addon.db.barX)
+        assert.is_nil(game.addon.db.barY)
+        local x, y = barBottom(game)
+        assert.near(64, x, 1e-9)
+        assert.near(128 + 73 + 12, y, 1e-9)
+        -- Its box went along: 97.5 to the left of its centre, and 2 more
+        assert.near(64 - 97.5 - 2, game.addon.pieces[2].mover.point[4], 1e-9)
+    end)
+
+    it("/racd move reset puts the numbers back and the bar over them", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        game.drag(2, 160, 0)
+        game.drag(1, 0, -200)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move reset")
+        assert.is_nil(game.addon.db.barX)
+        assert.equal(0, game.addon.db.x)
+        assert.equal(128, game.addon.db.y)
+        local x, y = barBottom(game)
+        assert.near(0, x, 1e-9)
+        assert.near(128 + 73 + 12, y, 1e-9)
+    end)
+
+    it("a new profile without the bar hides the one on screen", function()
+        local game = setupGame()
+        countFrom(game, 30)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile NoBar")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile Default")
+        game.tick()
+        assert.is_true(game.addon.bar.shown)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile NoBar")
+        assert.is_false(game.addon.bar.shown)
     end)
 
     it("shows full while moving the numbers, and hides when they are locked", function()
@@ -592,25 +719,32 @@ describe("settings and commands", function()
         assertCentre(1.0)
     end)
 
-    it("/racd move shows 60 to drag, saves where it is left, and locks again", function()
+    it("/racd move shows 60 and the bar, each with a box to drag, and locks again", function()
         local game = setupGame()
-        _G.UIParent.centerX, _G.UIParent.centerY = 960, 540
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap off")
         _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
-        local frame = game.addon.frame
         assert.is_true(game.visible())
-        assert.is_true(frame.mouse)
         assert.same({ tens = IMAGES .. "6", ones = IMAGES .. "0" }, digits(game))
+        local numbers, bar = game.addon.pieces[1].mover, game.addon.pieces[2].mover
+        assert.is_true(numbers.shown)
+        assert.is_true(bar.shown)
+        assert.is_true(numbers.mouse)
+        assert.is_nil(game.addon.frame.mouse) -- the numbers themselves never take the mouse
+        assert.is_nil(game.addon.bar.mouse)
 
-        -- Dropped 100 pixels right of and 200 above the centre of the screen,
-        -- in the frame's own pixels at scale 0.7.
-        frame.centerX, frame.centerY = (960 + 100) / 0.7, (540 + 200) / 0.7
-        frame.scripts.OnDragStop(frame)
-        assert.equal(100, game.addon.db.x)
-        assert.equal(200, game.addon.db.y)
+        game.drag(1, 96, 64)
+        assert.equal(96, game.addon.db.x)
+        assert.equal(192, game.addon.db.y)
+        -- The frame follows: its offsets are counted at the two digits' scale
+        local point = game.addon.frame.point
+        assert.near(96, point[4] * 0.7, 1e-9)
+        assert.near(192, point[5] * 0.7, 1e-9)
 
         _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
         assert.is_false(game.visible())
-        assert.is_false(frame.mouse)
+        assert.is_false(numbers.shown)
+        assert.is_false(bar.shown)
+        assert.is_false(game.addon.toolbar.shown)
 
         _G.SlashCmdList.RETAILARENACOUNTDOWN("move reset")
         assert.equal(0, game.addon.db.x)
@@ -630,7 +764,9 @@ describe("settings and commands", function()
         game.enterArena()
         game.say("Fifteen seconds until the Arena battle begins!")
         assert.is_false(game.addon.moving)
-        assert.is_false(game.addon.frame.mouse)
+        assert.is_false(game.addon.pieces[1].mover.shown)
+        assert.is_false(game.addon.toolbar.shown)
+        assert.is_false(game.addon.grid.shown)
         assert.same({ tens = IMAGES .. "1", ones = IMAGES .. "5" }, digits(game))
     end)
 
@@ -692,6 +828,326 @@ describe("settings and commands", function()
         assert.is_true(_G.RaidBossEmoteFrame:IsEventRegistered("CHAT_MSG_RAID_BOSS_EMOTE"))
         _G.SlashCmdList.RETAILARENACOUNTDOWN("emotes hide")
         assert.is_true(game.addon.db.hideEmotes)
+    end)
+
+    it("snaps the centre or an edge to the nearest line within 8 pixels, or leaves it", function()
+        local snap = setupGame().addon.SnapAxis
+        assert.same({ 96, 96 }, { snap(100, 10, 10, {}, 32) }) -- the centre to the grid
+        assert.same({ 10, 0 }, { snap(13, 10, 10, { 0 }, nil) }) -- the bottom edge to a target
+        assert.same({ 0, 0 }, { snap(5, 10, 10, { 0 }, nil) }) -- the centre wins a tie
+        assert.same({ 50 }, { snap(50, 10, 10, { 0 }, nil) }) -- nothing within 8: where it is
+    end)
+
+    it("snaps while dragging, with a yellow guide on the line, and not with Alt held", function()
+        local game = setupGame()
+        _G.UIParent.width, _G.UIParent.height = 1024, 768
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local numbers = game.addon.pieces[1].mover
+        -- Down 100 from 128 to 28: the nearest line is 32, 4 away
+        game.mouseDown = true
+        numbers.scripts.OnMouseDown(numbers, "LeftButton")
+        game.cursorY = -100
+        game.addon.drag.scripts.OnUpdate(game.addon.drag)
+        assert.equal(0, game.addon.db.x) -- the middle of the screen
+        assert.equal(32, game.addon.db.y)
+        local guides = game.addon.guides
+        assert.is_true(guides.vertical.shown)
+        assert.is_true(guides.across.shown)
+        assert.same({ 1, 0.82, 0, 0.9 }, guides.across.colour)
+        game.mouseDown = false
+        game.addon.drag.scripts.OnUpdate(game.addon.drag) -- let go outside the box
+        assert.is_false(guides.vertical.shown)
+        assert.is_false(game.addon.drag.shown)
+
+        game.alt = true
+        game.drag(1, 3, -100)
+        assert.equal(3, game.addon.db.x)
+        assert.equal(-68, game.addon.db.y)
+        game.alt = false
+
+        -- Without the grid only the middle, the edges and the bar are lines
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid off")
+        game.drag(1, 0, 4) -- -64: 4 from the line at -64, but the grid is off
+        assert.equal(-64, game.addon.db.y)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid on")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap off")
+        game.drag(1, 0, 4)
+        assert.equal(-60, game.addon.db.y)
+    end)
+
+    it("snaps a piece to the other one", function()
+        local game = setupGame()
+        _G.UIParent.width, _G.UIParent.height = 1024, 768
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        game.drag(2, 300, 0) -- the bar away to the right, its centre at 300
+        assert.equal(300, game.addon.db.barX)
+        game.drag(1, 295, 0) -- the numbers 5 short of the bar's centre: they meet it
+        assert.equal(300, game.addon.db.x)
+    end)
+
+    it("draws the grid only while moving, from the centre out, over a dark veil, with a red cross", function()
+        local game = setupGame()
+        _G.UIParent.width, _G.UIParent.height = 1000, 600
+        assert.is_nil(game.addon.grid) -- not created until /racd move
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local grid = game.addon.grid
+        assert.is_true(grid.shown)
+        -- Steps of 32 to 500 and 300 each way: 1 + 2 * 15 upright, 1 + 2 * 9 across
+        assert.equal(31 + 19, grid.used)
+        assert.same({ 0, 0, 0, 0.3 }, grid.veil.colour)
+        -- One screen pixel at 1080 lines and scale 1 is 768 / 1080 units
+        local pixel = 768 / 1080
+        local centre, major = 0, 0
+        for i = 1, grid.used do
+            local line = grid.lines[i]
+            assert.is_true(line.shown)
+            local offset = line.point[4] + line.point[5]
+            assert.near(0, offset / pixel - math.floor(offset / pixel + 0.5), 1e-9) -- on a whole pixel
+            if line.colour[3] == 0.15 then
+                centre = centre + 1
+                assert.near(2 * pixel, line.width or line.height, 1e-9) -- twice the others
+                assert.equal(0, offset) -- through the centre
+            else
+                assert.near(pixel, line.width or line.height, 1e-9)
+                if line.colour[4] == 0.30 then
+                    major = major + 1
+                end
+            end
+        end
+        assert.equal(2, centre)
+        assert.equal(6 + 4, major) -- every fourth: 4, 8 and 12 upright, 4 and 8 across, each way
+
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid 100") -- fewer lines, the rest hidden
+        assert.equal(11 + 7, grid.used)
+        assert.is_false(grid.lines[grid.used + 1].shown)
+
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_false(grid.shown)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.is_false(grid.shown)
+        assert.is_true(game.addon.db.snap) -- hiding the grid does not stop the snapping
+    end)
+
+    it("marks each piece with a blue box that lights up under the cursor and turns gold when picked", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local numbers = game.addon.pieces[1].mover
+        -- Over the drawing of 60: 108, 79 and 72 of 256, at 0.7, and a margin
+        assert.near(256 * 0.7 * 216 / 256 + 4, numbers.width, 1e-9)
+        assert.near(256 * 0.7 * 151 / 256 + 2, numbers.height, 1e-9)
+        assert.same({ 0.10, 0.45, 0.90, 0.30 }, numbers.fill)
+        game.hover = numbers
+        numbers.scripts.OnEnter(numbers)
+        assert.same({ 0.10, 0.45, 0.90, 0.55 }, numbers.fill)
+        assert.same({ 1, 1, 1, 1 }, numbers.edge)
+        game.hover = nil
+        numbers.scripts.OnLeave(numbers)
+        assert.same({ 0.10, 0.45, 0.90, 0.30 }, numbers.fill)
+        assert.equal("Countdown numbers", numbers.nameText.text)
+        assert.is_false(numbers.coords.shown)
+
+        numbers.scripts.OnMouseUp(numbers, "RightButton")
+        assert.same({ 1, 0.82, 0, 1 }, numbers.edge)
+        assert.is_true(numbers.coords.shown)
+        assert.equal("X: 0   Y: 128", numbers.coords.text)
+        numbers.scripts.OnMouseUp(numbers, "RightButton") -- again: let go of it
+        assert.same({ 0.45, 0.75, 1, 0.95 }, numbers.edge)
+
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar off")
+        assert.is_false(game.addon.pieces[2].mover.shown)
+        assert.is_false(game.addon.bar.shown)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar on")
+        assert.is_true(game.addon.pieces[2].mover.shown)
+        assert.is_true(game.addon.bar.shown)
+    end)
+
+    it("moves the selected piece with the arrow keys, by typing X and Y, and back with Default", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local toolbar = game.addon.toolbar
+        assert.is_false(toolbar.keyboard) -- nothing selected: the keys stay with the game
+        assert.is_true(toolbar.default.disabled)
+        assert.equal("none (right-click a box)", toolbar.selName.text)
+
+        local bar = game.addon.pieces[2].mover
+        bar.scripts.OnMouseUp(bar, "RightButton")
+        assert.is_true(toolbar.keyboard)
+        assert.is_false(toolbar.default.disabled)
+        assert.equal("Timer bar", toolbar.selName.text)
+        assert.equal(0, toolbar.boxX.text)
+        assert.equal(220, toolbar.boxY.text) -- 219.5, the centre over the numbers, rounded
+
+        toolbar.scripts.OnKeyDown(toolbar, "UP")
+        assert.equal(0, game.addon.db.barX)
+        assert.equal(221, game.addon.db.barY)
+        game.shift = true
+        toolbar.scripts.OnKeyDown(toolbar, "LEFT")
+        game.shift = false
+        assert.equal(-10, game.addon.db.barX)
+
+        toolbar.boxX:SetText("-200")
+        toolbar.boxY:SetText("40")
+        toolbar.boxX.scripts.OnEnterPressed(toolbar.boxX)
+        assert.equal(-200, game.addon.db.barX)
+        assert.equal(40, game.addon.db.barY)
+        toolbar.boxY:SetText("not a number")
+        toolbar.boxY.scripts.OnEnterPressed(toolbar.boxY)
+        assert.equal(40, game.addon.db.barY) -- kept
+
+        toolbar.default.scripts.OnClick(toolbar.default)
+        assert.is_nil(game.addon.db.barX) -- over the numbers again
+
+        toolbar.scripts.OnKeyDown(toolbar, "ESCAPE")
+        assert.is_false(toolbar.keyboard)
+        assert.equal("", toolbar.boxX.text)
+    end)
+
+    it("sets the grid size on a slider from 8 to 128, in steps of 8, along with /racd grid", function()
+        local game = setupGame()
+        _G.UIParent.width, _G.UIParent.height = 1000, 600
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local toolbar = game.addon.toolbar
+        local slider = toolbar.slider
+        assert.same({ 8, 128 }, { slider.min, slider.max })
+        assert.equal(32, slider.value)
+        assert.equal("32 px", toolbar.size.text)
+
+        slider:SetValue(64) -- the player drags it
+        assert.equal(64, game.addon.db.grid)
+        assert.equal("64 px", toolbar.size.text)
+        assert.equal(1 + 2 * 7 + 1 + 2 * 4, game.addon.grid.used) -- redrawn at once
+
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid 20") -- any size the command takes
+        assert.equal(20, slider.value)
+        assert.equal("20 px", toolbar.size.text)
+        assert.equal(20, game.addon.db.grid)
+
+        -- The wheel: a step of 8 each way, within 8 and 128
+        slider.scripts.OnMouseWheel(slider, 1)
+        assert.equal(28, game.addon.db.grid)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid 124")
+        slider.scripts.OnMouseWheel(slider, 1)
+        assert.equal(128, game.addon.db.grid)
+
+        -- Without the grid its size does nothing: dimmed and out of reach
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid off")
+        assert.equal(0.4, slider.alpha)
+        assert.is_false(slider.mouse)
+        slider.scripts.OnMouseWheel(slider, -1)
+        assert.equal(128, game.addon.db.grid)
+        toolbar.gridCheck:SetChecked(true)
+        toolbar.gridCheck.scripts.OnClick(toolbar.gridCheck)
+        assert.equal(1, slider.alpha)
+        assert.is_true(slider.mouse)
+    end)
+
+    it("turns the grid and the snapping on and off with its check boxes", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local toolbar = game.addon.toolbar
+        assert.equal(1, toolbar.gridCheck:GetChecked())
+        assert.equal(1, toolbar.snapCheck:GetChecked())
+        toolbar.gridCheck:SetChecked(false)
+        toolbar.gridCheck.scripts.OnClick(toolbar.gridCheck)
+        assert.is_false(game.addon.db.showGrid)
+        assert.is_false(game.addon.grid.shown)
+        toolbar.snapCheck:SetChecked(false)
+        toolbar.snapCheck.scripts.OnClick(toolbar.snapCheck)
+        assert.is_false(game.addon.db.snap)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap on")
+        assert.equal(1, toolbar.snapCheck:GetChecked())
+    end)
+
+    it("Done locks; Reset all needs a second click within 4 seconds", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("snap off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local toolbar = game.addon.toolbar
+        game.drag(1, 50, 0)
+        local reset = toolbar.reset
+        reset.scripts.OnClick(reset)
+        assert.equal(50, game.addon.db.x) -- not yet
+        assert.matches("Click again", reset.text, 1, true)
+        game.time = game.time + 5
+        reset.scripts.OnUpdate(reset)
+        assert.equal("Reset all", reset.text)
+        reset.scripts.OnClick(reset)
+        game.time = game.time + 1
+        reset.scripts.OnClick(reset)
+        assert.equal(0, game.addon.db.x)
+        assert.is_nil(game.addon.db.barX)
+
+        toolbar.done.scripts.OnClick(toolbar.done)
+        assert.is_false(game.addon.moving)
+        assert.is_false(toolbar.shown)
+        assert.equal("locked, positions saved.", game.printed[#game.printed]:match(": (.*)$"))
+    end)
+
+    it("says what to drag, naming one box when the bar is off", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.matches("drag the blue boxes with the left button", game.printed[#game.printed], 1, true)
+        assert.matches("to lock them.", game.printed[#game.printed], 1, true)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("bar off")
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        assert.matches("drag the blue box with the left button", game.printed[#game.printed], 1, true)
+        assert.matches("to lock it.", game.printed[#game.printed], 1, true)
+        assert.is_false(game.addon.bar.shown) -- created by the first move, but off now
+        assert.is_false(game.addon.pieces[2].mover.shown)
+    end)
+
+    it("/racd grid accepts 8 to 128 and refuses anything else", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid 4")
+        assert.equal(32, game.addon.db.grid)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid 200")
+        assert.equal(32, game.addon.db.grid)
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("grid 16")
+        assert.equal(16, game.addon.db.grid)
+    end)
+
+    it("/racd profile delete without a name creates no profile called delete", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("profile delete")
+        assert.matches("which one?", game.printed[#game.printed], 1, true)
+        assert.is_nil(_G.RetailArenaCountdownDB.profiles.delete)
+        assert.equal("Default", game.addon.ProfileName())
+    end)
+
+    it("loads damaged saved settings without breaking, keeping what is sound", function()
+        local game = setupGame({
+            character = "Alice",
+            saved = {
+                profiles = {
+                    Default = 5,
+                    PvP = true,
+                    Healer = { size = "big", grid = 1000, sound = false, barX = 40 },
+                    [7] = {},
+                },
+                characters = { ["Alice - Realm"] = "PvP", ["Bob - Realm"] = "Healer", ["Carol - Realm"] = 3 },
+            },
+        })
+        local saved = _G.RetailArenaCountdownDB
+        assert.is_table(saved.profiles.Default)
+        assert.is_nil(saved.profiles.PvP)
+        assert.is_nil(saved.profiles[7])
+        assert.same({ ["Bob - Realm"] = "Healer" }, saved.characters)
+        assert.equal("Default", game.addon.ProfileName())
+
+        local bob = setupGame({ character = "Bob", saved = saved })
+        assert.equal(256, bob.addon.db.size) -- not a number
+        assert.equal(32, bob.addon.db.grid) -- out of range
+        assert.is_false(bob.addon.db.sound) -- sound, kept
+        assert.is_nil(bob.addon.db.barX) -- half a place: over the numbers
+    end)
+
+    it("loads a saved list of characters that is not a table", function()
+        local game = setupGame({ saved = { profiles = { Default = {} }, characters = "oops" } })
+        assert.same({}, _G.RetailArenaCountdownDB.characters)
+        assert.equal("Default", game.addon.ProfileName())
     end)
 
     it("/racd off hides it and stops it showing", function()

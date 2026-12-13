@@ -14,10 +14,18 @@ globals = {
 -- Game API the addon reads.
 read_globals = {
     "CreateFrame",
+    "GameTooltip",
+    "GetCVar",
+    "GetCursorPosition",
     "GetLocale",
     "GetRealmName",
+    "GetTime",
+    "IsAltKeyDown",
     "IsInInstance",
+    "IsMouseButtonDown",
+    "IsShiftKeyDown",
     "LibStub",
+    "MouseIsOver",
     "PlaySoundFile",
     "RaidBossEmoteFrame",
     "UIParent",
