@@ -90,6 +90,7 @@ local function setupGame(options)
     local game = { sounds = {}, printed = {}, instance = "none", frames = 0, textures = 0 }
 
     _G.UIParent = newRegion(game)
+    _G.UIParent.width, _G.UIParent.height = 1024, 768
     _G.CreateFrame = function()
         game.frames = game.frames + 1
         return newRegion(game)
@@ -1142,6 +1143,25 @@ describe("settings and commands", function()
         assert.equal(32, bob.addon.db.grid) -- out of range
         assert.is_false(bob.addon.db.sound) -- sound, kept
         assert.is_nil(bob.addon.db.barX) -- half a place: over the numbers
+
+        local infinite = setupGame({ saved = { x = math.huge, y = -math.huge } })
+        assert.equal(0, infinite.addon.db.x) -- infinity is not a place
+        assert.equal(128, infinite.addon.db.y)
+    end)
+
+    it("keeps a typed or dragged place on the screen, so infinity is never saved", function()
+        local game = setupGame()
+        _G.SlashCmdList.RETAILARENACOUNTDOWN("move")
+        local toolbar = game.addon.toolbar
+        local numbers = game.addon.pieces[1].mover
+        numbers.scripts.OnMouseUp(numbers, "RightButton")
+        toolbar.boxX:SetText("1e999") -- infinity, in five letters
+        toolbar.boxY:SetText("-99999")
+        toolbar.boxX.scripts.OnEnterPressed(toolbar.boxX)
+        assert.equal(512, game.addon.db.x) -- the edge of a 1024 x 768 screen
+        assert.equal(-384, game.addon.db.y)
+        game.drag(2, 5000, 0)
+        assert.equal(512, game.addon.db.barX)
     end)
 
     it("loads a saved list of characters that is not a table", function()
