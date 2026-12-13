@@ -585,7 +585,12 @@ local function selectPiece(piece)
     updateToolbar()
 end
 
+--- Moves a piece, kept on the screen: a typed 99999, or 1e999 (infinity,
+--- which the saved settings could not be read back with), stops at the edge.
 local function moveTo(piece, x, y)
+    local halfWidth, halfHeight = UIParent:GetWidth() / 2, UIParent:GetHeight() / 2
+    x = min(max(x, -halfWidth), halfWidth)
+    y = min(max(y, -halfHeight), halfHeight)
     piece.moveTo(round(x), round(y))
     refreshMovers()
     updateToolbar()
@@ -1386,7 +1391,9 @@ function ns.LoadSaved(saved)
 end
 
 local function isNumber(value)
-    return type(value) == "number" and value == value -- NaN is not equal to itself
+    -- NaN is not equal to itself; infinity would be saved as a value the
+    -- game cannot read back, and every profile would be lost
+    return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
 --- Fills in the defaults, and puts back the default of any setting of the
