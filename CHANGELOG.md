@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 (unreleased)
+
+### Added
+
+- The numbers and the timer bar move each on their own. Moving the numbers leaves the bar where it is, and the bar can be dragged anywhere. `/racd bar reset` puts it back over the numbers.
+- A new move mode. The numbers and the bar each get a blue box with their name. Drag a box with the left button, or right-click it to select it and then use the arrow keys (Shift: 10 pixels) or type its X and Y; Default puts it back. While dragging, a piece snaps to the grid, to the middle and edges of the screen and to the other piece, with a yellow guide on the line it took; hold Alt not to snap.
+- A grid while moving: lines from the middle of the screen, every fourth one brighter and a red cross through the middle, over a slightly darkened screen.
+- A window at the top of the screen while moving, with the grid on or off, its size on a slider (8 to 128 pixels), the snapping on or off, Done to lock, and Reset all. The same settings have commands: `/racd grid 8-128`, `/racd grid on|off` and `/racd snap on|off`.
+
+### Fixed
+
+- Saved settings in a shape the addon never writes (a damaged or hand-edited file) no longer break it. A profile that is not a table is dropped, a character pointing at a missing profile goes back to `Default`, and a setting of the wrong type or out of its range takes its default.
+- `/racd profile delete` without a name no longer creates a profile called "delete".
+- Switching to a profile with the bar off hides the bar on screen at once.
+
+### Changed
+
+- Positions saved by `/racd move` before 1.2.0 stay as they are.
+
 ## 1.1.0 (2026-12-12)
 
 ### Added

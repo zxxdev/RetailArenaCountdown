@@ -50,10 +50,14 @@ There is nothing to set up: the countdown starts by itself in the arena. To see 
 | `/racd` | Shows the current settings and lists the commands |
 | `/racd test` | A 15-second countdown, to see it outside the arena |
 | `/racd size 64-512` | The size of the numbers in pixels (256 by default) |
-| `/racd move` | Shows 60 to drag with the left button; type it again to lock it |
-| `/racd move reset` | Back to the default position, a little above the middle of the screen |
+| `/racd move` | Move mode: the numbers and the bar over a grid, each in a box you can drag (see below). Type it again, or click Done, to lock them |
+| `/racd move reset` | Back to the default position, a little above the middle of the screen, with the bar over the numbers |
+| `/racd grid 8-128` | The grid's size in pixels (32 by default) |
+| `/racd grid on`, `/racd grid off` | Draws the grid while moving and snaps to it (the default), or not |
+| `/racd snap on`, `/racd snap off` | Snaps while dragging (the default), or not |
 | `/racd sound on`, `/racd sound off` | Plays the sounds (the default), or never |
 | `/racd bar on`, `/racd bar off` | Shows the red timer bar over the numbers (the default), or never |
+| `/racd bar reset` | Puts the bar back over the numbers, where they are now |
 | `/racd on`, `/racd off` | Turns it on or off |
 | `/racd emotes hide` | Hides boss emotes during the countdown (the default) |
 | `/racd emotes show` | Never touches boss emotes |
@@ -63,6 +67,16 @@ There is nothing to set up: the countdown starts by itself in the arena. To see 
 | `/racd profile delete <name>` | Delete a profile this character is not using |
 
 `/retailarenacountdown` works as well as `/racd`.
+
+### Moving the numbers and the bar
+
+`/racd move` shows 60 and a full bar where they will appear, over a grid that starts at the middle of the screen, with a red cross through the middle, on a slightly darkened screen. The numbers and the bar move each on their own:
+
+- **Drag** a blue box with the left button. It snaps as it goes to the grid, to the middle and edges of the screen and to the other piece, and a yellow line shows where it caught. Hold Alt not to snap.
+- **Right-click** a box to select it. Then the arrow keys move it one pixel at a time (Shift: 10), or type its X and Y in the window: its centre, in pixels from the centre of the screen. Default puts it back; Esc lets go of it.
+- **The window** at the top turns the grid and the snapping on or off, sets the grid's size with a slider from 8 to 128 pixels, and has Done to lock everything and Reset all, which asks for a second click. Drag it by an empty spot if it is in the way.
+
+The bar starts over the numbers. Once either one is moved, the bar keeps its own place; `/racd bar reset` puts it back over the numbers.
 
 ### Profiles
 
@@ -98,7 +112,7 @@ spec/                      tests
 
 ### Quality
 
-- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second and turned off, the crest, the position (one centre for every number, dragging and saving it), enemies seen early, boss emotes, Gladdy, the commands, the profiles (from 1.0.0 settings, per character, shared, switched and deleted) and that nothing is created before it is needed.
+- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second and turned off, the crest, the position (one centre for every number, the numbers and the bar moved each on its own by dragging, the arrow keys or typed coordinates, snapping, the grid and the move window), enemies seen early, boss emotes, Gladdy, the commands, the profiles (from 1.0.0 settings, per character, shared, switched, deleted and damaged) and that nothing is created before it is needed.
 - **Lint** (luacheck): with the list of game functions the addon reads, so a misspelt or accidental global fails the build.
 - Both run in [CI](.github/workflows/ci.yml) on every pull request. They test the addon's logic against a fake game, not the game itself; it has been checked in the game.
 
