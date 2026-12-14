@@ -1,18 +1,18 @@
 # RetailArenaCountdown
 
-[![CI](https://github.com/zxxdev/RetailArenaCountdown/actions/workflows/ci.yml/badge.svg)](https://github.com/zxxdev/RetailArenaCountdown/actions/workflows/ci.yml)
-[![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](LICENSE)
+The arena countdown of the modern (retail) game: big numbers in the middle of the screen, a tick on the last ten seconds and your faction's crest when the gates open. Gladdy is not needed.
 
-The arena countdown of the modern (retail) game, for the **World of Warcraft 3.3.5a** client (Wrath of the Lich King): big numbers in the middle of the screen, a tick on the last ten seconds and your faction's crest when the gates open. Gladdy is not needed.
+**For World of Warcraft 3.3.5a (Wrath of the Lich King, build 12340).** Not made for Retail or the Classic clients.
+
+[![Latest release](https://img.shields.io/github/v/release/zxxdev/RetailArenaCountdown)](https://github.com/zxxdev/RetailArenaCountdown/releases/latest)
+[![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](LICENSE)
 
 <p align="center">
   <img src="docs/images/arena-countdown-16.png" width="540" alt="In an arena before the match, a large golden 16 in the middle of the screen, above the players' health bars, with the arena's stone cage behind it.">
   <br><sub>In an arena, 16 seconds before the gates open. The players' names are pixelated.</sub>
 </p>
 
-## Why it exists
-
-Before an arena match, the 3.3.5a client only prints a line in the chat at 60, 30 and 15 seconds. Gladdy has a countdown module, but it needs the whole of Gladdy, and in some of its copies the tens digit goes missing from 59 to 11. RetailArenaCountdown is that module made into a small addon of its own, with the sounds and the crest of the modern game.
+Before an arena match, the 3.3.5a client only prints a line in the chat at 60, 30 and 15 seconds. Gladdy has a countdown, but it needs the whole of Gladdy, and in some of its copies the tens digit goes missing from 59 to 11. RetailArenaCountdown is that countdown as a small addon of its own, with the sounds and the crest of the modern game.
 
 ## What it does
 
@@ -30,16 +30,11 @@ Before an arena match, the 3.3.5a client only prints a line in the chat at 60, 3
 - **Boss emotes hidden:** the big text that repeats the arena messages is hidden until the gates open, so it does not cover the numbers. If another addon already hid it, it is left alone.
 - **Stops early:** seeing an enemy while time is left ends the countdown, because the match has already begun.
 
-## Limitations
-
-- It follows the arena messages of the standard 3.3.5a client. A server that words them differently gets no countdown.
-- Only arenas, not battlegrounds.
-
 ## Install
 
-1. Download the zip (`RetailArenaCountdown-<version>.zip`) from the [latest release](https://github.com/zxxdev/RetailArenaCountdown/releases/latest).
-2. Unzip it into `World of Warcraft/Interface/AddOns/`. You get a `RetailArenaCountdown` folder.
-3. Start the game and check that **RetailArenaCountdown** is enabled in the AddOns list on the character screen.
+1. Download **RetailArenaCountdown-&lt;version&gt;.zip** from the [latest release](https://github.com/zxxdev/RetailArenaCountdown/releases/latest) (not the "Source code" files).
+2. Unzip it into the `Interface\AddOns` folder inside your WoW folder. You should now have `Interface\AddOns\RetailArenaCountdown`.
+3. Restart the game. When you update, `/reload` is enough.
 
 ## Usage
 
@@ -82,48 +77,19 @@ The bar starts over the numbers. Once either one is moved, the bar keeps its own
 
 Every setting above belongs to a profile. All characters share the `Default` profile until one picks another, so a change made on one character shows on the others. A character whose interface is laid out differently can have its own with `/racd profile char`, and characters can also share a named profile, for example `/racd profile Healer` on each of them. Deleting a profile sends the characters that used it back to `Default`. The settings of 1.0.0 become the `Default` profile.
 
-## How it works
+## Good to know
 
-- **The arena messages start it.** Inside an arena, the addon listens to the game's system messages and compares them with the countdown messages in the client's language (60, 30, 15 and 0 seconds). The number shows the moment the message arrives. Outside an arena it listens to none of them.
-- **Its own clock.** 3.3.5a has no `C_Timer`, so a hidden frame's `OnUpdate` adds up the time between frames and ticks once a second. It only runs while a countdown is on screen, about a minute per match.
-- **Gladdy is silenced in memory.** Gladdy looks its methods up by name each time, so replacing the two that start its countdown with empty ones is enough; nothing it saved is touched.
-- **Light on the game.** The display and its textures are created the first time a countdown is shown. Only the arena messages in the client's language are kept; the other languages are freed after loading. Nothing global except the saved settings and the slash command.
+- It follows the arena messages of the standard 3.3.5a client. A server that words them differently gets no countdown.
+- Only arenas, not battlegrounds.
 
-## Development
+## Problems?
 
-You need Lua 5.1, [busted](https://lunarmodules.github.io/busted/) and [luacheck](https://github.com/lunarmodules/luacheck). From the repository root:
-
-```sh
-luacheck .   # lint
-busted       # tests
-```
-
-Files:
-
-```text
-RetailArenaCountdown.toc   what the game loads
-RetailArenaCountdown.lua   the countdown, the clock, Gladdy and the commands
-Locales.lua                the arena messages in each client language
-Images/                    numbers 0-9 and the two faction crests
-Sounds/                    the tick and closing sounds
-spec/                      tests
-.luacheckrc                lint settings and the game API the addon uses
-```
-
-### Quality
-
-- **Tests** (busted): the game is played by plain Lua tables in [`spec/countdown_spec.lua`](spec/countdown_spec.lua). They cover the messages in each language, both digits of two-digit numbers (the tens Gladdy's module lost), the sounds second by second and turned off, the crest, the position (one centre for every number, the numbers and the bar moved each on its own by dragging, the arrow keys or typed coordinates, snapping, the grid and the move window), enemies seen early, boss emotes, Gladdy, the commands, the profiles (from 1.0.0 settings, per character, shared, switched, deleted and damaged) and that nothing is created before it is needed.
-- **Lint** (luacheck): with the list of game functions the addon reads, so a misspelt or accidental global fails the build.
-- Both run in [CI](.github/workflows/ci.yml) on every pull request. They test the addon's logic against a fake game, not the game itself; it has been checked in the game.
+Found a bug? Tell us in the [issues](https://github.com/zxxdev/RetailArenaCountdown/issues).
 
 ## Credits
 
 - Based on the arena countdown module of [Gladdy](https://github.com/XiconQoo/Gladdy-TBC) by XiconQoo, DnB_Junkee, Knall and Tsoukie, GPL-2.0. The number and crest images and the arena messages in each language come from Gladdy.
 - The two sounds are Blizzard Entertainment's, from the modern game.
-
-## History
-
-The [first commit](https://github.com/zxxdev/RetailArenaCountdown/commit/056d81f) is Gladdy's module, unchanged. The next one holds the changes made to it inside Gladdy, as they ran in the game: the sounds, the reset at the end and the hidden boss emotes. After that comes the standalone addon: see the [changelog](CHANGELOG.md).
 
 ## License
 
