@@ -1,3 +1,5 @@
+**English** · [Español](README.es.md)
+
 # RetailArenaCountdown
 
 The arena countdown of the modern (retail) game: big numbers in the middle of the screen, a tick on the last ten seconds and your faction's crest when the gates open. Gladdy is not needed.
